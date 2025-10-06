@@ -4,7 +4,7 @@
       <div class="card-header d-flex justify-content-between align-items-center">
         <h5 class="mb-0">Детали автомобиля</h5>
         <div class="d-flex" style="gap: 2rem;">
-          <button class="btn btn-success" @click="showAddModal = true">
+          <button class="btn btn-success" @click="openAddModalForRoot">
             ➕ Добавить деталь
           </button>
           <ExportButtons :parts="parts" />
@@ -25,55 +25,115 @@
             <tbody>
               <tr v-for="item in flattenedParts" :key="item.id">
                 <td>
-                  <span :style="{ paddingLeft: (item.level * 20) + 'px' }">
-                    {{ item.name }}
-                  </span>
+                  <div class="d-flex align-items-center" :style="{ paddingLeft: (item.level * 20) + 'px' }">
+                    <template v-if="isEditing(item.id)">
+                      <input 
+                        class="form-control form-control-sm"
+                        v-model="editing[item.id].name"
+                        :placeholder="'Название'"
+                        style="max-width: 260px;"
+                      />
+                    </template>
+                    <template v-else>
+                      <span>{{ item.name }}</span>
+                    </template>
+                  </div>
                 </td>
-                <td>{{ formatPrice(item.price) }}</td>
                 <td>
-                  <div class="input-group input-group-sm w-auto">
-                    <button 
-                      class="btn btn-outline-secondary btn-sm"
-                      @click="decreaseQuantity(item.id)"
-                      :disabled="item.quantity <= 1"
-                    >
-                      -
-                    </button>
+                  <template v-if="isEditing(item.id)">
                     <input 
-                      v-model.number="item.quantity" 
+                      class="form-control form-control-sm w-auto"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      v-model.number="editing[item.id].price"
+                      style="width: 110px;"
+                    />
+                  </template>
+                  <template v-else>
+                    {{ formatPrice(item.price) }}
+                  </template>
+                </td>
+                <td>
+                  <template v-if="isEditing(item.id)">
+                    <input 
+                      class="form-control form-control-sm w-auto text-center"
                       type="number" 
                       min="1"
-                      @change="updateQuantity(item.id, $event)"
-                      class="form-control text-center"
-                      style="width: 60px;"
+                      v-model.number="editing[item.id].quantity"
+                      style="width: 80px;"
                     />
-                    <button 
-                      class="btn btn-outline-secondary btn-sm"
-                      @click="increaseQuantity(item.id)"
-                    >
-                      +
-                    </button>
-                  </div>
+                  </template>
+                  <template v-else>
+                    <div class="input-group input-group-sm w-auto">
+                      <button 
+                        class="btn btn-outline-secondary btn-sm"
+                        @click="decreaseQuantity(item.id)"
+                        :disabled="item.quantity <= 1"
+                      >
+                        -
+                      </button>
+                      <input 
+                        v-model.number="item.quantity" 
+                        type="number" 
+                        min="1"
+                        @change="updateQuantity(item.id, $event)"
+                        class="form-control text-center"
+                        style="width: 60px;"
+                      />
+                      <button 
+                        class="btn btn-outline-secondary btn-sm"
+                        @click="increaseQuantity(item.id)"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </template>
                 </td>
                 <td>
                   <strong>{{ formatPrice(item.total) }}</strong>
                 </td>
                 <td>
                   <div class="btn-group btn-group-sm">
-                    <button 
-                      class="btn btn-primary"
-                      @click="addChildPart(item.id)"
-                      title="Добавить дочерний элемент"
-                    >
-                      ➕
-                    </button>
-                    <button 
-                      class="btn btn-danger"
-                      @click="removePart(item.id)"
-                      title="Удалить"
-                    >
-                      🗑️
-                    </button>
+                    <template v-if="isEditing(item.id)">
+                      <button 
+                        class="btn btn-success"
+                        @click="saveEdit(item.id)"
+                        title="Сохранить"
+                      >
+                        💾
+                      </button>
+                      <button 
+                        class="btn btn-secondary"
+                        @click="cancelEdit(item.id)"
+                        title="Отмена"
+                      >
+                        ✖️
+                      </button>
+                    </template>
+                    <template v-else>
+                      <button 
+                        class="btn btn-primary"
+                        @click="addChildPart(item.id)"
+                        title="Добавить дочерний элемент"
+                      >
+                        ➕
+                      </button>
+                      <button 
+                        class="btn btn-warning"
+                        @click="startEdit(item.id)"
+                        title="Редактировать"
+                      >
+                        ✏️
+                      </button>
+                      <button 
+                        class="btn btn-danger"
+                        @click="removePart(item.id)"
+                        title="Удалить"
+                      >
+                        🗑️
+                      </button>
+                    </template>
                   </div>
                 </td>
               </tr>
@@ -86,6 +146,7 @@
     <AddPartModal 
       v-model="showAddModal"
       :parts="parts"
+      :preselectedParentId="selectedParentId"
       @add-part="addPart"
     />
   </div>
@@ -108,6 +169,8 @@ import ExportButtons from './ExportButtons.vue'
 const parts = ref<CarPart[]>([])
 const showAddModal = ref(false)
 const tableRef = ref()
+const editing = ref<Record<string, { name: string; price: number; quantity: number }>>({})
+const selectedParentId = ref<string>('')
 
 const flattenedParts = computed(() => {
   return flattenParts(parts.value).map(part => ({
@@ -138,6 +201,7 @@ const addPart = (partData: any) => {
 const addChildPart = (parentId: string) => {
   const parentPart = findPartById(parts.value, parentId)
   if (parentPart) {
+    selectedParentId.value = parentId
     showAddModal.value = true
   }
 }
@@ -183,6 +247,79 @@ const updatePartQuantity = (id: string, quantity: number) => {
     })
   }
   
+  parts.value = updatePart(parts.value)
+  parts.value = updateParentPrices(parts.value, id)
+}
+
+const isEditing = (id: string) => {
+  return !!editing.value[id]
+}
+
+const startEdit = (id: string) => {
+  const part = findPartById(parts.value, id)
+  if (!part) return
+  editing.value[id] = {
+    name: part.name,
+    price: part.price,
+    quantity: part.quantity
+  }
+}
+
+const cancelEdit = (id: string) => {
+  delete editing.value[id]
+}
+
+const saveEdit = (id: string) => {
+  const draft = editing.value[id]
+  if (!draft) return
+  const sanitized = {
+    name: draft.name?.toString().trim() || '',
+    price: isFinite(draft.price as number) && (draft.price as number) >= 0 ? Number(draft.price) : 0,
+    quantity: Number.isFinite(draft.quantity) && draft.quantity > 0 ? Math.floor(draft.quantity) : 1
+  }
+  const updatePart = (partsList: CarPart[]): CarPart[] => {
+    return partsList.map(part => {
+      if (part.id === id) {
+        return { ...part, ...sanitized }
+      }
+      if (part.children && part.children.length > 0) {
+        return { ...part, children: updatePart(part.children) }
+      }
+      return part
+    })
+  }
+  parts.value = updatePart(parts.value)
+  parts.value = updateParentPrices(parts.value, id)
+  delete editing.value[id]
+}
+
+const onNameChange = (id: string, newName: string) => {
+  const updatePart = (partsList: CarPart[]): CarPart[] => {
+    return partsList.map(part => {
+      if (part.id === id) {
+        return { ...part, name: newName }
+      }
+      if (part.children && part.children.length > 0) {
+        return { ...part, children: updatePart(part.children) }
+      }
+      return part
+    })
+  }
+  parts.value = updatePart(parts.value)
+}
+
+const onPriceChange = (id: string, newPrice: number) => {
+  const updatePart = (partsList: CarPart[]): CarPart[] => {
+    return partsList.map(part => {
+      if (part.id === id) {
+        return { ...part, price: isNaN(newPrice) ? 0 : newPrice }
+      }
+      if (part.children && part.children.length > 0) {
+        return { ...part, children: updatePart(part.children) }
+      }
+      return part
+    })
+  }
   parts.value = updatePart(parts.value)
   parts.value = updateParentPrices(parts.value, id)
 }
@@ -267,4 +404,9 @@ onMounted(() => {
   
   parts.value = updateParentPrices(parts.value, '')
 })
+
+const openAddModalForRoot = () => {
+  selectedParentId.value = ''
+  showAddModal.value = true
+}
 </script>

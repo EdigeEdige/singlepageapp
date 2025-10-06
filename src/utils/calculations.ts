@@ -92,6 +92,7 @@ export function flattenParts(parts: CarPart[], level: number = 0, parentName?: s
   const result: any[] = []
   
   parts.forEach(part => {
+    const hasChildren = !!(part.children && part.children.length > 0)
     result.push({
       id: part.id,
       name: part.name,
@@ -99,10 +100,12 @@ export function flattenParts(parts: CarPart[], level: number = 0, parentName?: s
       quantity: part.quantity,
       total: calculatePartPrice(part),
       level,
-      parentName
+      parentName,
+      isCalculated: part.isCalculated,
+      hasChildren
     })
     
-    if (part.children && part.children.length > 0) {
+    if (hasChildren) {
       result.push(...flattenParts(part.children, level + 1, part.name))
     }
   })
